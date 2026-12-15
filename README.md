@@ -289,7 +289,8 @@ prowadzący termin). Widget nie ma sesji, więc wchodzi prywatnym tokenem. Zdję
 
 1. Vercel → *Settings → Environment Variables* (Production):
    - `WIDGET_TOKEN` — długi losowy ciąg, np. z `openssl rand -hex 24`,
-   - `SUPABASE_SERVICE_ROLE_KEY` — z Supabase → *Project Settings → API* (tylko serwer!).
+   - `SUPABASE_SECRET_KEY` — Supabase → *Settings → API Keys → Secret keys* (`sb_secret_…`;
+     tylko serwer!). Stary klucz `service_role` też zadziała.
 2. Redeploy.
 3. Adres dla widgetu: `https://<twoja-domena>/api/widget?token=<WIDGET_TOKEN>&user=<twoja nazwa>`.
    `user` (nazwa z apki albo id konta) jest opcjonalny — dokłada `missing` przy każdym

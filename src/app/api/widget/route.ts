@@ -5,8 +5,9 @@ import { getEventStatus, slotEndMs, type EventRow, type Slot, type Vote } from '
 // Dane dla widgetu na ekran główny (np. widget w aplikacji Claude). Widget nie ma
 // sesji Supabase, więc wchodzi prywatnym tokenem: GET /api/widget?token=…[&user=…].
 // `user` = nazwa z paczki (bez wielkości liter) albo id konta — dokłada „czekają na
-// Twój głos". Bazę czytamy kluczem service_role (tylko serwer, Vercel → Environment
-// Variables: WIDGET_TOKEN + SUPABASE_SERVICE_ROLE_KEY). Tylko odczyt, bez zdjęć.
+// Twój głos". Bazę czytamy kluczem secret (`sb_secret_…`, dawny service_role; tylko
+// serwer, Vercel → Environment Variables: WIDGET_TOKEN + SUPABASE_SECRET_KEY). Klucz idzie
+// samym nagłówkiem `apikey` — `sb_` w Authorization Supabase odrzuca. Tylko odczyt, bez zdjęć.
 export const dynamic = 'force-dynamic';
 
 const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'private, max-age=60' };
@@ -26,7 +27,7 @@ function daysUntil(iso: string, now: Date) {
 
 export async function GET(req: Request) {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-  const service = process.env.SUPABASE_SERVICE_ROLE_KEY ?? '';
+  const service = process.env.SUPABASE_SECRET_KEY ?? '';
   const secret = process.env.WIDGET_TOKEN ?? '';
   if (!base || !service || !secret) {
     return NextResponse.json({ error: 'Widget nie jest skonfigurowany.' }, { status: 503, headers: HEADERS });
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
 
   const get = async <T,>(path: string): Promise<T[]> => {
     const res = await fetch(`${base}/rest/v1/${path}`, {
-      headers: { apikey: service, Authorization: `Bearer ${service}` },
+      headers: { apikey: service },
       cache: 'no-store',
     });
     if (!res.ok) throw new Error(`${path.split('?')[0]}: ${res.status}`);

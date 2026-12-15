@@ -76,7 +76,7 @@ Guidance for AI assistants (and humans) working in this repository.
     │   ├── event/[id]/page.tsx   # Strona wypadu: terminy, głosowanie, czat (pełny ekran), ustalanie terminu
     │   ├── event/[id]/loading.tsx # Skeleton przejścia do wypadu
     │   ├── api/keepalive/route.ts # Endpoint pingowany cronem — utrzymuje bazę aktywną
-    │   ├── api/widget/route.ts   # JSON dla widgetu na ekran główny (najbliższy wypad, głosowania); prywatny WIDGET_TOKEN + service_role, tylko odczyt
+    │   ├── api/widget/route.ts   # JSON dla widgetu na ekran główny (najbliższy wypad, głosowania); prywatny WIDGET_TOKEN + SUPABASE_SECRET_KEY, tylko odczyt
     │   ├── api/gallery-sign/route.ts # Same-origin proxy podpisu uploadu galerii → Edge Function (omija blokery/preflight iOS)
     │   ├── api/gif-search/route.ts # Wyszukiwarka GIF-ów do czatu: proxy do GIPHY (klucz GIPHY_API_KEY tylko na serwerze) albo 7TV (`src=7tv`, emotki z Twitcha, bez klucza); tylko zalogowani
     │   └── api/link-preview/route.ts # Podgląd linku z czatu: pobiera stronę, czyta Open Graph (tylko zalogowani, bez adresów prywatnych)
@@ -333,7 +333,7 @@ i terminów. Listę e-maili trzymaj zsynchronizowaną w `is_admin()` (schema.sql
   (gwarantowane, bo bramka renderuje dzieci dopiero po zalogowaniu i ustawieniu nazwy).
   Nie czytaj sesji bezpośrednio w stronach.
   Wyjątek: `/api/widget` (widget bez sesji) czyta bazę po stronie serwera przez REST
-  kluczem `SUPABASE_SERVICE_ROLE_KEY`, za tokenem `WIDGET_TOKEN` — klucz nigdy nie trafia
+  kluczem `SUPABASE_SECRET_KEY` (`sb_secret_…`, tylko w nagłówku `apikey`), za tokenem `WIDGET_TOKEN` — klucz nigdy nie trafia
   do klienta.
 - **Teksty UI po polsku** — to apka dla polskojęzycznych znajomych autora.
 - **Style** dopisuj do `src/app/globals.css`, korzystając z istniejących zmiennych
