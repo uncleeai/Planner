@@ -280,6 +280,24 @@ zwraca `{"ok":true,...}`.
 > darmowy zewnętrzny pinger (np. <https://cron-job.org>) ustawiony na codzienne
 > odpytywanie `/api/keepalive`.
 
+### Dane dla widgetu (`/api/widget`)
+
+Endpoint [`/api/widget`](src/app/api/widget/route.ts) zwraca krótki JSON dla widgetu na
+ekranie głównym telefonu: najbliższy ustalony wypad (`next`, z `days` = ile dni zostało),
+do 5 nadchodzących (`upcoming`) i wypady w trakcie głosowania (`open`: ile osób dało znać,
+prowadzący termin). Widget nie ma sesji, więc wchodzi prywatnym tokenem. Zdjęć nie zwraca.
+
+1. Vercel → *Settings → Environment Variables* (Production):
+   - `WIDGET_TOKEN` — długi losowy ciąg, np. z `openssl rand -hex 24`,
+   - `SUPABASE_SERVICE_ROLE_KEY` — z Supabase → *Project Settings → API* (tylko serwer!).
+2. Redeploy.
+3. Adres dla widgetu: `https://<twoja-domena>/api/widget?token=<WIDGET_TOKEN>&user=<twoja nazwa>`.
+   `user` (nazwa z apki albo id konta) jest opcjonalny — dokłada `missing` przy każdym
+   otwartym wypadzie i `to_vote` = na ile wypadów czeka Twój głos.
+
+Token daje wgląd w wypady całej paczki — nie wrzucaj adresu z nim do czatu ani do repo.
+Wyciek = zmień `WIDGET_TOKEN` na Vercelu i redeploy.
+
 ### Analityka (Vercel)
 
 W `src/app/layout.tsx` podpięte są `@vercel/analytics` i `@vercel/speed-insights`.
