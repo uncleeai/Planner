@@ -283,7 +283,9 @@ zwraca `{"ok":true,...}`.
 ### Dane dla widgetu (`/api/widget`)
 
 Endpoint [`/api/widget`](src/app/api/widget/route.ts) zwraca krótki JSON dla widgetu na
-ekranie głównym telefonu: najbliższy ustalony wypad (`next`, z `days` = ile dni zostało),
+ekranie głównym telefonu: `hero` = to samo, co główna karta dashboardu (`mode`: `vote` czeka
+na Twój głos / `waiting` zbiera głosy / `locked` ustalony), a gdy nic nie ma — `empty` z „Lobby
+puste", obrazkiem ResidentSleepera i `days_without` (dni bez wypadu); do tego najbliższy ustalony wypad (`next`, z `days` = ile dni zostało),
 do 5 nadchodzących (`upcoming`) i wypady w trakcie głosowania (`open`: ile osób dało znać,
 prowadzący termin). Widget nie ma sesji, więc wchodzi prywatnym tokenem. Zdjęć nie zwraca.
 
