@@ -1,149 +1,100 @@
-import { timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { getEventStatus, slotEndMs, type EventRow, type Slot, type Vote } from '@/lib/types';
 
-// Dane dla widgetu na ekran główny (np. widget w aplikacji Claude). Widget nie ma
-// sesji Supabase, więc wchodzi prywatnym tokenem: GET /api/widget?token=…[&user=…].
-// `user` = nazwa z paczki (bez wielkości liter) albo id konta — dokłada „czekają na
-// Twój głos". Bazę czytamy kluczem secret (`sb_secret_…`, dawny service_role; tylko
-// serwer, Vercel → Environment Variables: WIDGET_TOKEN + SUPABASE_SECRET_KEY). Klucz idzie
-// samym nagłówkiem `apikey` — `sb_` w Authorization Supabase odrzuca. Tylko odczyt, bez zdjęć.
+// Dane dla widgetu na ekran główny (widget w aplikacji Claude). Widgety Claude nie
+// przyjmują tokenów, więc endpoint jest PUBLICZNY i oddaje minimum: jedną kartę jak
+// główna na dashboardzie (emoji, nazwa, stan, dni, liczby) albo „Lobby puste". Bez
+// miejsca, imion i listy wypadów. GET /api/widget[?user=<id konta>] — `user` (samo id,
+// nie imię) włącza stan „czeka na Twój głos". Bazę czytamy kluczem secret (`sb_secret_…`,
+// Vercel: SUPABASE_SECRET_KEY), tylko po stronie serwera i tylko nagłówkiem `apikey`.
 export const dynamic = 'force-dynamic';
 
-const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'private, max-age=60' };
+const HEADERS = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'public, max-age=60' };
 const TZ = 'Europe/Warsaw';
-
-function sameToken(a: string, b: string) {
-  const x = Buffer.from(a);
-  const y = Buffer.from(b);
-  return x.length === y.length && timingSafeEqual(x, y);
-}
+const DAY = 86_400_000;
 
 // Ile dni (kalendarzowych, czas polski) zostało do daty — 0 = dziś.
 function daysUntil(iso: string, now: Date) {
   const day = (d: Date) => Date.parse(d.toLocaleDateString('en-CA', { timeZone: TZ }));
-  return Math.round((day(new Date(iso)) - day(now)) / 86_400_000);
+  return Math.round((day(new Date(iso)) - day(now)) / DAY);
 }
 
 export async function GET(req: Request) {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-  const service = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
-  const secret = process.env.WIDGET_TOKEN ?? '';
-  if (!base || !service || !secret) {
+  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+  if (!base || !key) {
     return NextResponse.json({ error: 'Widget nie jest skonfigurowany.' }, { status: 503, headers: HEADERS });
   }
   const url = new URL(req.url);
-  const token = url.searchParams.get('token') ?? req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
-  if (!sameToken(token, secret)) {
-    return NextResponse.json({ error: 'Zły token.' }, { status: 401, headers: HEADERS });
-  }
 
   const get = async <T,>(path: string): Promise<T[]> => {
-    const res = await fetch(`${base}/rest/v1/${path}`, {
-      headers: { apikey: service },
-      cache: 'no-store',
-    });
+    const res = await fetch(`${base}/rest/v1/${path}`, { headers: { apikey: key }, cache: 'no-store' });
     if (!res.ok) throw new Error(`${path.split('?')[0]}: ${res.status}`);
     return res.json();
   };
 
-  let events: EventRow[], slots: Slot[], votes: Vote[], profiles: { id: string; display_name: string }[];
+  let events: EventRow[], slots: Slot[], votes: Vote[], members: { id: string }[];
   try {
-    [events, slots, votes, profiles] = await Promise.all([
-      get<EventRow>('events?select=id,title,emoji,location,confirmed_slot_id,confirmed_at'),
+    [events, slots, votes, members] = await Promise.all([
+      get<EventRow>('events?select=id,title,emoji,confirmed_slot_id,confirmed_at'),
       get<Slot>('slots?select=id,event_id,starts_at,ends_at,all_day'),
       get<Vote>('votes?select=event_id,slot_id,user_id,availability,created_at'),
-      get<{ id: string; display_name: string }>('profiles?select=id,display_name'),
+      get<{ id: string }>('profiles?select=id'),
     ]);
-  } catch (e) {
-    return NextResponse.json({ error: `Baza nie odpowiada (${(e as Error).message}).` }, { status: 502, headers: HEADERS });
+  } catch {
+    return NextResponse.json({ error: 'Baza nie odpowiada.' }, { status: 502, headers: HEADERS });
   }
 
-  const who = (url.searchParams.get('user') ?? '').trim().toLowerCase();
-  const me = who ? profiles.find((p) => p.id === who || p.display_name.toLowerCase() === who) : undefined;
-  const memberIds = profiles.map((p) => p.id);
+  const memberIds = members.map((p) => p.id);
+  const user = url.searchParams.get('user') ?? '';
+  const me = memberIds.includes(user) ? user : null;
   const now = new Date();
   const nowMs = now.getTime();
 
-  const upcoming = [];
-  const open = [];
-  // Do wyboru „hero" jak na dashboardzie: najbliższy żywy termin + czy czeka na mój głos.
-  const rank = new Map<string, { near: number; needsVote: boolean }>();
-  let lastPlayedMs = 0; // koniec ostatniego odbytego wypadu — licznik „dni bez wypadu"
+  // Kandydaci na kartę — kolejność jak „hero" w page.tsx: czeka na mój głos → zbiera
+  // głosy → ustalony; w klasie najbliższy termin.
+  type Card = { cls: number; near: number; card: Record<string, unknown> };
+  const cards: Card[] = [];
+  let lastPlayedMs = 0; // koniec ostatniego odbytego wypadu — „dni bez wypadu"
+
   for (const ev of events) {
     const evSlots = slots.filter((s) => s.event_id === ev.id);
     const evVotes = votes.filter((v) => v.event_id === ev.id);
     const status = getEventStatus(ev, evSlots, evVotes, memberIds);
-    const link = `${url.origin}/event/${ev.id}`;
-    const head = { id: ev.id, title: ev.title, emoji: ev.emoji, location: ev.location, url: link };
+    const head = { emoji: ev.emoji, title: ev.title, url: `${url.origin}/event/${ev.id}` };
 
     if (status.settled) {
       const slot = evSlots.find((s) => s.id === status.slotId);
       if (!slot) continue;
-      if (slotEndMs(slot) < nowMs) {
-        lastPlayedMs = Math.max(lastPlayedMs, slotEndMs(slot)); // już było
-        continue;
-      }
-      upcoming.push({
-        ...head,
-        starts_at: slot.starts_at,
-        ends_at: slot.ends_at,
-        all_day: slot.all_day,
-        days: daysUntil(slot.starts_at, now),
-        going: new Set(evVotes.filter((v) => v.slot_id === slot.id && v.availability === 'yes').map((v) => v.user_id)).size,
-      });
+      const end = slotEndMs(slot);
+      if (end < nowMs) { lastPlayedMs = Math.max(lastPlayedMs, end); continue; }
+      const going = new Set(evVotes.filter((v) => v.slot_id === slot.id && v.availability === 'yes').map((v) => v.user_id)).size;
+      cards.push({ cls: 2, near: end, card: { mode: 'locked', ...head, starts_at: slot.starts_at, all_day: slot.all_day, days: daysUntil(slot.starts_at, now), going } });
       continue;
     }
 
-    // Nieustalony: liczy się tylko, póki ma żywy termin (albo jeszcze żadnego).
     const live = evSlots.filter((s) => slotEndMs(s) >= nowMs);
-    if (evSlots.length > 0 && live.length === 0) continue;
+    if (evSlots.length > 0 && live.length === 0) continue; // terminy odpadły
     const liveIds = new Set(live.map((s) => s.id));
-    const voted = new Set(evVotes.filter((v) => v.user_id && liveIds.has(v.slot_id)).map((v) => v.user_id));
-    const leading = live.find((s) => s.id === status.leadingSlotId);
-    rank.set(ev.id, {
-      near: live.length ? Math.min(...live.map(slotEndMs)) : Infinity,
-      needsVote: !!me && !evVotes.some((v) => v.user_id === me.id),
-    });
-    open.push({
-      ...head,
-      leading_at: leading?.starts_at ?? null,
-      slots: live.length,
-      voted: voted.size,
-      members: memberIds.length,
-      ...(me && { missing: live.filter((s) => !evVotes.some((v) => v.slot_id === s.id && v.user_id === me.id)).length }),
+    const voted = new Set(evVotes.filter((v) => v.user_id && liveIds.has(v.slot_id)).map((v) => v.user_id)).size;
+    const near = live.length ? Math.min(...live.map(slotEndMs)) : Infinity;
+    const needsMe = !!me && near !== Infinity && !evVotes.some((v) => v.user_id === me);
+    const leading = live.find((s) => s.id === status.leadingSlotId) ?? null;
+    cards.push({
+      cls: needsMe ? 0 : 1,
+      near,
+      card: { mode: needsMe ? 'vote' : 'waiting', ...head, leading_at: leading?.starts_at ?? null, voted, members: memberIds.length },
     });
   }
-  upcoming.sort((a, b) => Date.parse(a.starts_at) - Date.parse(b.starts_at));
 
-  // Hero = to, co główna karta dashboardu (page.tsx): najpierw wypad czekający na mój
-  // głos, potem zbierający głosy, potem ustalony. Nic = „Lobby puste" z ResidentSleeperem.
-  const byNear = (a: { id: string }, b: { id: string }) => rank.get(a.id)!.near - rank.get(b.id)!.near;
-  const isVote = (e: { id: string }) => rank.get(e.id)!.needsVote && rank.get(e.id)!.near !== Infinity;
-  const vote = open.filter(isVote).sort(byNear)[0];
-  const waiting = open.filter((e) => !isVote(e)).sort(byNear)[0];
-  const hero = vote ? { mode: 'vote' as const, ...vote }
-    : waiting ? { mode: 'waiting' as const, ...waiting }
-    : upcoming[0] ? { mode: 'locked' as const, ...upcoming[0] }
-    : null;
+  cards.sort((a, b) => a.cls - b.cls || a.near - b.near);
+  const hero = cards[0]?.card ?? null;
   const empty = hero ? null : {
     title: 'Lobby puste',
     sub: 'Nikt nic nie hostuje. Będziesz tym kimś?',
     image: `${url.origin}/resident-sleeper.png`,
-    days_without: lastPlayedMs ? Math.max(0, Math.floor((nowMs - lastPlayedMs) / 86_400_000)) : null,
+    days_without: lastPlayedMs ? Math.max(0, Math.floor((nowMs - lastPlayedMs) / DAY)) : null,
   };
 
-  return NextResponse.json(
-    {
-      updated_at: now.toISOString(),
-      user: me ? me.display_name : null,
-      hero,
-      empty,
-      next: upcoming[0] ?? null,
-      upcoming: upcoming.slice(0, 5),
-      open,
-      ...(me && { to_vote: open.filter((e) => (e.missing ?? 0) > 0).length }),
-    },
-    { headers: HEADERS },
-  );
+  return NextResponse.json({ updated_at: now.toISOString(), hero, empty }, { headers: HEADERS });
 }

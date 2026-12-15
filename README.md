@@ -283,23 +283,20 @@ zwraca `{"ok":true,...}`.
 ### Dane dla widgetu (`/api/widget`)
 
 Endpoint [`/api/widget`](src/app/api/widget/route.ts) zwraca krótki JSON dla widgetu na
-ekranie głównym telefonu: `hero` = to samo, co główna karta dashboardu (`mode`: `vote` czeka
-na Twój głos / `waiting` zbiera głosy / `locked` ustalony), a gdy nic nie ma — `empty` z „Lobby
-puste", obrazkiem ResidentSleepera i `days_without` (dni bez wypadu); do tego najbliższy ustalony wypad (`next`, z `days` = ile dni zostało),
-do 5 nadchodzących (`upcoming`) i wypady w trakcie głosowania (`open`: ile osób dało znać,
-prowadzący termin). Widget nie ma sesji, więc wchodzi prywatnym tokenem. Zdjęć nie zwraca.
+ekranie głównym (widget w aplikacji Claude). Widgety Claude nie przyjmują tokenów, więc
+endpoint jest **publiczny** i oddaje tylko minimum:
 
-1. Vercel → *Settings → Environment Variables* (Production):
-   - `WIDGET_TOKEN` — długi losowy ciąg, np. z `openssl rand -hex 24`,
-   - `SUPABASE_SECRET_KEY` — Supabase → *Settings → API Keys → Secret keys* (`sb_secret_…`;
-     tylko serwer!). Działa też pod starą nazwą `SUPABASE_SERVICE_ROLE_KEY` i ze starym kluczem `service_role`.
-2. Redeploy.
-3. Adres dla widgetu: `https://<twoja-domena>/api/widget?token=<WIDGET_TOKEN>&user=<twoja nazwa>`.
-   `user` (nazwa z apki albo id konta) jest opcjonalny — dokłada `missing` przy każdym
-   otwartym wypadzie i `to_vote` = na ile wypadów czeka Twój głos.
+- `hero`: to samo, co główna karta dashboardu: emoji, nazwa, link do wypadu i `mode`
+  (`vote` czeka na Twój głos / `waiting` zbiera głosy: `voted`/`members` + prowadzący termin /
+  `locked` ustalony: `days` do wypadu + `going`),
+- `empty`: gdy nic nie ma — „Lobby puste", obrazek ResidentSleepera i `days_without`.
 
-Token daje wgląd w wypady całej paczki — nie wrzucaj adresu z nim do czatu ani do repo.
-Wyciek = zmień `WIDGET_TOKEN` na Vercelu i redeploy.
+Bez miejsca, imion i listy wypadów — kto zna adres, zobaczy najwyżej nazwę i termin
+najbliższego wypadu. `?user=<id konta>` (samo id, nie imię) włącza stan `vote`.
+
+Konfiguracja: Vercel → *Settings → Environment Variables* (Production) →
+`SUPABASE_SECRET_KEY` — Supabase → *Settings → API Keys → Secret keys* (`sb_secret_…`;
+tylko serwer!). Działa też pod starą nazwą `SUPABASE_SERVICE_ROLE_KEY`.
 
 ### Analityka (Vercel)
 
