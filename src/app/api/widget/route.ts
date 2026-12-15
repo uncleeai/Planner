@@ -27,7 +27,7 @@ function daysUntil(iso: string, now: Date) {
 
 export async function GET(req: Request) {
   const base = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
-  const service = process.env.SUPABASE_SECRET_KEY ?? '';
+  const service = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY || '';
   const secret = process.env.WIDGET_TOKEN ?? '';
   if (!base || !service || !secret) {
     return NextResponse.json({ error: 'Widget nie jest skonfigurowany.' }, { status: 503, headers: HEADERS });
